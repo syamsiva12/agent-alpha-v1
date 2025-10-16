@@ -1,202 +1,149 @@
-# Autonomous Agent System
+# Agent Alpha v1
 
-A complete autonomous agent system with planner-executor-replanner-reflection pattern integrated with LangGraph workflows.
+## Updated Agent Flow (Improved)
 
-## Features
+This autonomous agent system uses an intelligent router to determine the best way to handle each user request.
 
-### Core Components
-
-1. **Router Agent** - Routes requests to appropriate pattern:
-   - `plan_and_execute`: For complex tasks requiring planning and execution
-   - `reflection`: For analysis and reflection tasks  
-   - `No_agent`: For simple greetings and basic interactions
-
-2. **Planner Agent** - Creates actionable, executable step-by-step plans
-
-3. **Executor Agent** - Executes plans using available tools with LangGraph workflow
-
-4. **Replanner Agent** - Modifies plans based on execution results and errors
-
-5. **Reflection Agent** - Analyzes and reflects on execution results
-
-### Available Tools
-
-- `execute_python_code` - Execute Python code using Python REPL
-- `execute_command` - Execute terminal commands (Windows/Linux/Mac)
-- `create_file` - Create files with specified content
-- `read_file` - Read file contents
-- `list_directory` - List directory contents
-- `get_system_info` - Get system information
-
-### Workflows
-
-- **Plan and Execute**: Integrated workflow with planning, execution, and reflection
-- **Reflection**: For analysis tasks
-- **Simple Response**: For greetings and basic interactions
-
-## Installation
-
-```bash
-pip install -r requirements.txt
-```
-
-## Configuration
-
-Set your Azure OpenAI credentials in `main.py` or as environment variables:
-
-```python
-os.environ["OPENAI_API_VERSION"] = "2024-12-01-preview"
-os.environ["AZURE_OPENAI_ENDPOINT"] = "your-endpoint"
-os.environ["AZURE_OPENAI_API_KEY"] = "your-api-key"
-```
-
-## Usage
-
-### Interactive CLI
-
-```bash
-cd autonomous_agent
-python main.py
-```
-
-### Demo Mode
-
-```bash
-python main.py demo
-```
-
-### Programmatic Usage
-
-```python
-from main import AutonomousAgentSystem
-import asyncio
-
-async def main():
-    agent_system = AutonomousAgentSystem()
-    result = await agent_system.process_request("Create a Python script that prints Hello World")
-    print(result['final_output'])
-
-asyncio.run(main())
-```
-
-### Testing
-
-```bash
-# Run test suite
-python test_system.py
-
-# Test specific functionality
-python test_execution.py
-python quick_test.py
-```
-
-## Example Interactions
-
-### Example 1: Code Generation
-```
-You: print fibonacci series from 10 to 20
-
-System:
-- Router Decision: plan_and_execute
-- Creates plan with 3 steps
-- Executes Python code
-- Returns Fibonacci numbers
-```
-
-### Example 2: File Operations
-```
-You: create a file called hello.txt with "Hello World"
-
-System:
-- Router Decision: plan_and_execute
-- Plans file creation
-- Executes create_file tool
-- Confirms file creation
-```
-
-### Example 3: System Commands
-```
-You: list files in current directory
-
-System:
-- Router Decision: plan_and_execute
-- Plans directory listing
-- Executes list_directory tool
-- Returns file list
-```
-
-## Architecture
+### Architecture Overview
 
 ```
 User Input
     ↓
-Router Agent (decides pattern)
+[Router Agent] - Decides routing path
     ↓
-┌─────────────────────────────────┐
-│  Plan and Execute Workflow      │
-│  1. Planner creates steps       │
-│  2. Executor runs each step     │
-│  3. Tools are invoked           │
-│  4. Reflection analyzes results │
-└─────────────────────────────────┘
-    ↓
-Final Output
+    ├─→ Simple Chat (Information Requests)
+    │       ├─→ Direct LLM Response
+    │       └─→ Natural Conversation
+    │
+    └─→ Plan & Execute (Task Requests)
+            ├─→ Planner: Create task steps
+            ├─→ Executor: Execute steps with tools
+            ├─→ Replanner: Check completion
+            └─→ Final Output
 ```
 
-## File Structure
+### Routing Logic
 
+The **Router Agent** analyzes each user request and chooses between two patterns:
+
+#### 1. **Simple Chat** (Information/Conversation)
+Used for:
+- Greetings and casual questions
+- Requests for information or explanations
+- "What is...", "How does...", "Tell me about..."
+- Asking the AI to think or analyze (without execution)
+
+Action: LLM directly responds with a natural, conversational answer
+
+**Examples:**
+- "Hello, how are you?" → Router chooses: **simple_chat**
+- "What is Python?" → Router chooses: **simple_chat**
+- "Explain how machine learning works" → Router chooses: **simple_chat**
+
+#### 2. **Plan & Execute** (Task-based)
+Used for:
+- Tasks requiring specific actions
+- File operations, code execution, system commands
+- "Create...", "Run...", "Build...", "Generate..."
+- Requests that need tools to accomplish
+
+Action: Create a plan, execute steps with tools, verify completion
+
+**Examples:**
+- "Create a Python script that prints hello world" → Router chooses: **plan_and_execute**
+- "Check my system performance" → Router chooses: **plan_and_execute**
+- "List all files in the current directory" → Router chooses: **plan_and_execute**
+
+### Workflow Details
+
+#### Simple Chat Workflow
 ```
-autonomous_agent/
-├── __init__.py          # Package initialization
-├── agents.py            # All agent implementations
-├── workflows.py         # LangGraph workflow definitions
-├── tools.py             # Tool implementations
-├── main.py              # Main entry point and CLI
-├── test_system.py       # Test suite
-├── test_execution.py    # Execution tests
-├── quick_test.py        # Quick debug tests
-├── requirements.txt     # Dependencies
-└── README.md            # This file
+Input → LLM Direct Response → Output
+```
+- Clean, conversational responses
+- No task planning or tool execution
+- Immediate response
+
+#### Plan & Execute Workflow
+```
+Input
+  ↓
+[Planner] → Create task steps
+  ↓
+[Executor] → Execute each step with tools
+  ↓
+[Replanner] → Check if task is complete
+  ├─→ If complete: Return final answer
+  └─→ If incomplete: Create new steps
+  ↓
+Output
 ```
 
-## Key Design Decisions
+**Key Components:**
 
-1. **Synchronous Tool Execution**: Tools are executed synchronously within the workflow to avoid async event loop issues
-2. **Manual Tool Invocation**: Tools are invoked manually rather than using ToolNode to have better control over execution
-3. **Simplified Replanning**: Replanning is disabled by default to avoid recursion issues
-4. **Direct Planning**: Workflow starts directly with planning phase for efficiency
+1. **Planner**: Breaks down the task into concrete, executable steps
+   - Each step is specific and actionable
+   - Uses appropriate tools from the available toolset
+   - Includes necessary parameters and details
 
-## Troubleshooting
+2. **Executor**: Executes planned steps using available tools
+   - Runs Python code
+   - Executes system commands
+   - Creates and reads files
+   - Gets system information
+   - Summarizes results
 
-### Issue: No output generated
-- Check that tools are being invoked (look for tool execution messages)
-- Verify the planner is creating actionable steps (not meta-planning steps)
-- Check the final_output extraction in main.py
+3. **Replanner**: Analyzes execution results
+   - Determines if the original task is complete
+   - If complete: Extracts final answer from results
+   - If incomplete: Creates updated plan with remaining steps
+   - Continues execution until task is fully done
 
-### Issue: Recursion limit reached
-- Disable replanning in workflows.py
-- Increase recursion limit in workflow compilation
-- Simplify the plan steps
+### Available Tools
 
-### Issue: Tool execution errors
-- Verify tool parameters are correct
-- Check tool implementations in tools.py
-- Review error messages in console output
+- `execute_python_code`: Run Python code and get output
+- `execute_command`: Execute system commands (Windows/Linux/Mac)
+- `create_file`: Create files with specified content
+- `read_file`: Read and return file contents
+- `list_directory`: List files and directories
+- `get_system_info`: Get system information
 
-## Future Improvements
+### Key Improvements
 
-1. Enable replanning with better error handling
-2. Add more sophisticated tool selection
-3. Implement streaming responses
-4. Add conversation memory
-5. Support for multiple concurrent executions
-6. Better error recovery mechanisms
+1. **Smart Routing**: Router now properly distinguishes between information requests and task requests
+2. **Task Awareness**: Planner creates concrete, executable steps that directly address user needs
+3. **Better Execution**: Executor is more task-aware and understands what needs to be accomplished
+4. **Proper Completion Detection**: Replanner verifies that tasks are fully completed before returning results
+5. **Chatbot-like Responses**: Simple chat uses natural LLM responses for better user experience
+6. **No Unnecessary Complexity**: Information requests skip planning and execute directly
 
-## License
+### Usage
 
-MIT License
+#### Interactive CLI
+```bash
+python main.py
+```
 
-## Credits
+#### Demo Mode
+```bash
+python main.py demo
+```
 
-Based on LangChain, LangGraph, and Azure OpenAI.
+#### Programmatic Usage
+```python
+import asyncio
+from main import AutonomousAgentSystem
+
+agent_system = AutonomousAgentSystem()
+result = await agent_system.process_request("Your request here")
+print(result["final_output"])
+```
+
+### Configuration
+
+Set the following environment variables in a `.env` file:
+- `AZURE_OPENAI_ENDPOINT`: Your Azure OpenAI endpoint
+- `AZURE_OPENAI_API_KEY`: Your Azure OpenAI API key
+- `AZURE_OPENAI_DEPLOYMENT`: Deployment name (default: gpt-4.1)
+- `OPENAI_API_VERSION`: API version (default: 2024-02-15-preview)
 

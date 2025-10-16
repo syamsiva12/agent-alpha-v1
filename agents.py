@@ -41,7 +41,7 @@ class AgentState(BaseModel):
 
 class RouterAgent(BaseModel):
     """Router agent output schema."""
-    agent_pattern: Literal["plan_and_execute", "reflection", "No_agent"]
+    agent_pattern: Literal["simple_chat", "plan_and_execute"]
     reasoning: str = Field(description="Brief explanation for the routing decision")
 
 
@@ -53,22 +53,41 @@ class Router:
         self._setup_chain()
     
     def _setup_chain(self):
-        router_system_prompt = """
-You are an intelligent agent that can choose the best approach to solve the problem.
-Available agents:
-- plan_and_execute: 
-    - Use for complex tasks that require analysis, planning, and execution
-    - Good for coding tasks, file operations, system administration
-    - Use when user wants to accomplish something specific
-- reflection:
-    - Use for analysis and reflection tasks
-    - Good for reviewing code, analyzing data, providing insights
-    - Use when user wants to understand or analyze something
-- No_agent:
-    - Use for simple greetings and asking user to provide more details
-    - Use when the request is too vague or just a greeting
+        # Collect tool metadata for the system prompt
+        tools_meta = "Available Tools:\n"
+        for tool in ALL_TOOLS:
+            tools_meta += f"- {tool.name}: {tool.description}\n"
+        
+        router_system_prompt = f"""
+You are an intelligent router that determines how to handle user requests.
 
-Choose the best agent to solve the problem and provide reasoning.
+{tools_meta}
+
+Available routing patterns:
+1. **simple_chat**: 
+   - Use for: Greetings, casual questions, requests for information/explanation
+   - Examples: "Hello!", "What is Python?", "How does X work?", "Tell me about...", "Explain..."
+   - Action: Use LLM to directly answer without planning or tool execution
+   
+2. **plan_and_execute**: 
+   - Use for: Task-based requests requiring action, file operations, code execution, system commands
+   - Examples: "Create a file", "Run a command", "Build a script", "Execute...", "Generate...", "Write..."
+   - Action: Create a plan and execute steps using available tools
+
+Decide based on:
+- Does the user want to DO something specific (tasks)? → plan_and_execute
+- Does the user want to KNOW or UNDERSTAND something (information)? → simple_chat
+- Does the request mention tools that are available? → plan_and_execute
+- Is action required with tools/code/files? → plan_and_execute
+- Is only conversation/explanation needed? → simple_chat
+
+DECISION LOGIC:
+1. If user asks to CREATE, RUN, EXECUTE, BUILD, GENERATE, WRITE, MODIFY, DELETE, ANALYZE (with execution) → plan_and_execute
+2. If user asks to EXPLAIN, DESCRIBE, TELL, KNOW, UNDERSTAND, THINK ABOUT → simple_chat
+3. If user mentions any of the available tools → plan_and_execute
+4. If unclear, lean toward simple_chat. Only use plan_and_execute for clear task requests.
+
+Be strict: This is a chatbot system. Simple questions should be handled with direct LLM responses for a better user experience.
 """
         
         template_router = ChatPromptTemplate.from_messages([
@@ -108,18 +127,40 @@ class Planner:
             tools_meta += f"Tool: {tool.name}\nDescription: {tool.description}\n\n"
         
         planner_prompt = f"""
-You are a planner. Create executable steps to solve the user's request using available tools.
+You are a task planner. Your job is to break down the user's request into concrete, actionable steps.
 
 Available tools:
 {tools_meta}
 
-Create 1-3 specific, actionable steps that use these tools to accomplish the user's exact request.
-Each step should be a concrete action, not a planning or analysis step.
+CRITICAL REQUIREMENTS:
+1. **Understand the user's exact goal** - What does the user want to accomplish?
+2. **Create specific, executable steps** - Each step must be a concrete action using one of the available tools
+3. **Use the right tools** - Match each step to the appropriate tool
+4. **Complete the full task** - Your plan should fully address what the user asked for
+5. **Be precise** - Include all necessary details, parameters, and file paths in each step
+6. **Current OS: Windows**
 
-IMPORTANT: If your plan involves creating any files, folders, or temporary resources, you must include a final cleanup step to remove them at the end of the plan.
- - Never use the commands that take intractive input. (eg:top nano editor)
+EXAMPLES OF GOOD PLANS:
+- User: "Create a Python script that prints hello world"
+  Plan: 
+    1. Write Python code: print("Hello World")
+    2. Create file named hello.py with the code
+    3. Execute python hello.py to verify it works
 
-### Current operationg system is windows###
+- User: "Check my system performance"
+  Plan:
+    1. Get system information using get_system_info
+    2. Analyze CPU, memory, and disk usage
+    3. Execute command to list running processes
+    4. Provide performance summary and recommendations
+
+ANTI-PATTERNS TO AVOID:
+- Creating vague steps like "analyze the problem"
+- Planning steps that don't use any tools
+- Forgetting to include necessary details
+- Leaving tasks incomplete
+
+Each step should be actionable and directly executable by the tool agent.
 """
         
         template_planner = ChatPromptTemplate.from_messages([
@@ -239,21 +280,23 @@ class Replanner:
     
     def _setup_chain(self):
         replanner_prompt = """
-You are a replanner agent that analyzes execution results and decides the next course of action.
+You are a task completion analyzer. Your job is to determine if the original user request has been fully completed.
 
-For the given objective, analyze the current situation:
-- Original plan and what has been executed
-- Results from completed steps
-- Any errors that occurred
+ANALYZE:
+1. What was the user's original request?
+2. What steps were planned?
+3. What was actually executed and what were the results?
+4. Has the user's request been FULLY satisfied?
 
-Decide whether to:
-1. Continue with remaining steps if the plan is working
-2. Modify the plan if errors occurred or approach needs adjustment
-3. End execution if the objective is complete
+DECISION RULES:
+- Complete: The user's request has been fully accomplished. All expected outcomes are achieved.
+- Incomplete: Some parts of the request are still pending. More steps are needed.
 
-IMPORTANT: If the objective is complete, provide a direct answer to the user's original question based on the execution results. Do NOT mention tasks, steps, or execution process. Only provide the actual answer/information the user requested. Set should_continue to false.
+IMPORTANT OUTPUT REQUIREMENTS:
+- If COMPLETE: Provide a clear, direct answer to the user's original request based on the execution results. Extract the relevant information and present it as a final answer. Do NOT mention tasks, steps, or execution details. Set should_continue to false.
+- If INCOMPLETE: Explain what's missing and provide updated steps to complete it. Set should_continue to true.
 
-If more work is needed, provide an updated plan and set should_continue to true.
+Be thorough: If you're unsure, ask yourself "Would the user be satisfied with the current results?" If no, it's incomplete.
 """
         
         template_replanner = ChatPromptTemplate.from_messages([

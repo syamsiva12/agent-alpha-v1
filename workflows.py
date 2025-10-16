@@ -104,19 +104,25 @@ class PlanAndExecuteWorkflow:
                 print(f"  -> Executing step {state.current_step + 1}/{len(state.plan)}: {current_step}")
                 
                 # Use the tool agent directly but with better prompting
-                prompt_msg = HumanMessage(content=f"""Execute this specific task: {current_step}
+                prompt_msg = HumanMessage(content=f"""You MUST execute this task immediately. Do not ask questions or request clarification.
 
-You must use the appropriate tool to complete this task. Do not ask the user for input or wait for responses. Execute the task directly using the available tools.
+TASK: {current_step}
+
+INSTRUCTIONS:
+1. Understand what needs to be done
+2. Choose the right tool(s) to accomplish this task
+3. Execute the tool(s) with the correct parameters
+4. Return the results
 
 Available tools:
-- execute_python_code: For running Python code
-- execute_command: For running system commands
-- create_file: For creating files
-- read_file: For reading files
-- list_directory: For listing directory contents
-- get_system_info: For getting system information
+- execute_python_code: Execute Python code
+- execute_command: Run system commands (specify os as 'windows', 'linux', or 'mac')
+- create_file: Create a new file
+- read_file: Read a file
+- list_directory: List directory contents
+- get_system_info: Get system information
 
-Choose the right tool and execute the task immediately.""")
+Execute this task NOW using the appropriate tool.""")
                 
                 response = self.executor.tool_agent.invoke([prompt_msg])
                 
@@ -145,7 +151,7 @@ Choose the right tool and execute the task immediately.""")
                     
                     # Get final response from LLM about the results
                     try:
-                        final_prompt = HumanMessage(content=f"Task: {current_step}\nResults: {step_result}\nPlease summarize what was accomplished.")
+                        final_prompt = HumanMessage(content=f"Task executed: {current_step}\n\nResults: {step_result}\n\nProvide a brief summary of what was accomplished.")
                         final_response = self.llm.invoke([final_prompt])
                         step_result = final_response.content if hasattr(final_response, 'content') else step_result
                     except:
@@ -412,15 +418,23 @@ class SimpleResponseWorkflow:
         """Build the simple response workflow."""
         
         def generate_response(state: AgentState):
-            """Generate a simple response."""
+            """Generate a response using LLM directly."""
             if not state.messages:
                 return state
             
             last_message = state.messages[-1]
             if isinstance(last_message, HumanMessage):
-                # Simple response generation
-                response_content = f"Hello! I received your message: '{last_message.content}'. How can I help you with a specific task?"
-                response_msg = AIMessage(content=response_content)
+                # Use LLM to generate a natural conversational response
+                system_prompt = """You are a helpful AI assistant. Provide clear, concise, and friendly responses to user questions and messages. 
+Be conversational and helpful. Answer questions directly without mentioning any task planning or execution processes."""
+                
+                messages = [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": last_message.content}
+                ]
+                
+                response = self.llm.invoke(messages)
+                response_msg = AIMessage(content=response.content)
                 
                 return AgentState(
                     messages=state.messages + [response_msg],
@@ -428,7 +442,7 @@ class SimpleResponseWorkflow:
                     current_step=state.current_step,
                     error_count=state.error_count,
                     max_errors=state.max_errors,
-                    output=state.output + f"\n{response_content}"
+                    output=response.content
                 )
             return state
         

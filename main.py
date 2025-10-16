@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from agents import Router
-from workflows import PlanAndExecuteWorkflow, ReflectionWorkflow, SimpleResponseWorkflow
+from workflows import PlanAndExecuteWorkflow, SimpleResponseWorkflow
 
 
 class AutonomousAgentSystem:
@@ -43,7 +43,6 @@ class AutonomousAgentSystem:
         
         # Initialize workflows
         self.plan_execute_workflow = PlanAndExecuteWorkflow(self.llm)
-        self.reflection_workflow = ReflectionWorkflow(self.llm)
         self.simple_workflow = SimpleResponseWorkflow(self.llm)
     
     async def process_request(self, user_input: str) -> Dict[str, Any]:
@@ -72,15 +71,10 @@ class AutonomousAgentSystem:
                 result = await self.plan_execute_workflow.run(user_input)
                 workflow_type = "plan_and_execute"
                 
-            elif routing_result.agent_pattern == "reflection":
-                print("Executing Reflection workflow...")
-                result = await self.reflection_workflow.run(user_input)
-                workflow_type = "reflection"
-                
-            else:  # No_agent
-                print("Executing Simple Response workflow...")
+            else:  # simple_chat
+                print("Executing Simple Chat workflow...")
                 result = await self.simple_workflow.run(user_input)
-                workflow_type = "simple"
+                workflow_type = "simple_chat"
             
             # Extract final output - result can be dict or object
             if isinstance(result, dict):
